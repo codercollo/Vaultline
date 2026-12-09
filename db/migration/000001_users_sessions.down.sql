@@ -1,1 +1,2 @@
--- TODO: drop users and sessions tables.
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;
