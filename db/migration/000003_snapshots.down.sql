@@ -1,1 +1,1 @@
--- TODO: drop snapshots table.
+DROP TABLE IF EXISTS snapshots;
