@@ -1,0 +1,1 @@
+-- TODO: sqlc wallet queries; include ordered FOR NO KEY UPDATE lock.

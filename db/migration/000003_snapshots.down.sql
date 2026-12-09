@@ -1,0 +1,1 @@
+-- TODO: drop snapshots table.

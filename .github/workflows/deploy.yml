@@ -1,0 +1,10 @@
+name: deploy
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, push to ECR, and roll out to EKS
+        run: echo "Configure AWS credentials, ECR push, secrets, and EKS rollout"

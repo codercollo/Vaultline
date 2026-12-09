@@ -1,0 +1,188 @@
+// =============================================================================
+// Vaultline - database schema (PostgreSQL)
+// Single source of truth. `make db_schema` compiles this to doc/schema.sql and
+// `make db_docs` publishes the interactive docs.
+//
+// Conventions
+//   - All money is BIGINT in minor units (cents for USD). Never floats.
+//   - Allowed values for status/type/role columns are enforced with CHECKs.
+//   - Not expressible in DBML, so written by hand in migration 000002:
+//       * trigger `events_immutable` (blocks UPDATE and DELETE on events)
+//       * REVOKE UPDATE, DELETE on events from the application role
+// =============================================================================
+
+Project vaultline {
+  database_type: 'PostgreSQL'
+  Note: '''
+    # Vaultline wallet service
+    Event-sourced ledger: `events` is the source of truth, `wallets.balance`
+    is derived state, `commands` provides idempotency by transaction_id.
+  '''
+}
+
+// ----------------------------------------------------------------------------
+// Identity
+// ----------------------------------------------------------------------------
+
+Table users {
+  username            varchar     [pk]
+  hashed_password     varchar     [not null, note: 'bcrypt hash; never returned by the API']
+  full_name           varchar     [not null]
+  email               varchar     [not null, unique]
+  role                varchar     [not null, default: 'depositor', note: 'depositor | banker']
+  password_changed_at timestamptz [not null, default: '0001-01-01 00:00:00Z']
+  created_at          timestamptz [not null, default: `now()`]
+
+  checks {
+    `role in ('depositor', 'banker')` [name: 'users_role_valid']
+  }
+
+  Note: 'Account holders and operators. Role drives RBAC.'
+}
+
+Table sessions {
+  id            uuid        [pk]
+  username      varchar     [not null]
+  refresh_token varchar     [not null]
+  user_agent    varchar     [not null]
+  client_ip     varchar     [not null]
+  is_blocked    boolean     [not null, default: false]
+  expires_at    timestamptz [not null]
+  created_at    timestamptz [not null, default: `now()`]
+
+  indexes {
+    username
+  }
+
+  Note: 'Refresh-token sessions. Blocking a row revokes the token.'
+}
+
+// ----------------------------------------------------------------------------
+// Ledger (write path)
+// ----------------------------------------------------------------------------
+
+Table wallets {
+  id         bigserial   [pk]
+  owner      varchar     [not null]
+  currency   char(3)     [not null, note: 'ISO 4217, e.g. USD']
+  balance    bigint      [not null, note: 'minor units; derived from events']
+  version    bigint      [not null, default: 0, note: 'seq of the last event applied to this wallet']
+  status     varchar     [not null, default: 'active', note: 'active | frozen']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (owner, currency) [unique]
+  }
+
+  checks {
+    `balance >= 0`                    [name: 'wallets_balance_non_negative']
+    `status in ('active', 'frozen')`  [name: 'wallets_status_valid']
+  }
+
+  Note: 'Current state (read-optimized cache of the event log). One wallet per owner and currency.'
+}
+
+Table commands {
+  transaction_id uuid        [pk, note: 'client-generated idempotency key']
+  type           varchar     [not null, note: 'balance_transfer | credit']
+  payload        jsonb       [not null]
+  payload_hash   bytea       [not null, note: 'detects same transaction_id with a different payload']
+  status         varchar     [not null, note: 'received | applied | rejected']
+  reject_reason  varchar     [null]
+  created_at     timestamptz [not null, default: `now()`]
+
+  checks {
+    `type in ('balance_transfer', 'credit')`          [name: 'commands_type_valid']
+    `status in ('received', 'applied', 'rejected')`   [name: 'commands_status_valid']
+  }
+
+  Note: 'Intentions. May be rejected. Primary key makes retries safe.'
+}
+
+Table events {
+  seq            bigserial   [pk, note: 'total order within a partition']
+  transaction_id uuid        [not null]
+  wallet_id      bigint      [not null]
+  type           varchar     [not null, note: 'debited | credited']
+  amount         bigint      [not null, note: 'always positive; direction comes from type']
+  balance_after  bigint      [not null]
+  created_at     timestamptz [not null, default: `now()`]
+
+  indexes {
+    (wallet_id, seq)
+    transaction_id
+  }
+
+  checks {
+    `amount > 0`                          [name: 'events_amount_positive']
+    `balance_after >= 0`                  [name: 'events_balance_after_non_negative']
+    `type in ('debited', 'credited')`     [name: 'events_type_valid']
+  }
+
+  Note: 'Immutable, append-only facts. Source of truth for replay and audit.'
+}
+
+// ----------------------------------------------------------------------------
+// Audit
+// ----------------------------------------------------------------------------
+
+Table snapshots {
+  id          bigserial   [pk]
+  as_of_seq   bigint      [not null, unique, note: 'last event seq included']
+  as_of_time  timestamptz [not null, note: 'taken daily at 00:00']
+  location    varchar     [not null, note: 'object-storage URI']
+  checksum    bytea       [not null]
+
+  indexes {
+    as_of_time
+  }
+
+  Note: 'Pointers to immutable balance snapshots used to speed up replay.'
+}
+
+// ----------------------------------------------------------------------------
+// Phase 2 (enable at milestone M5 together with migration 000004)
+// ----------------------------------------------------------------------------
+//
+// Phase status table (distributed transaction progress). Lives on the DEBIT
+// shard only. Temporal drives the steps; this table records progress in SQL and
+// holds the out-of-order flag that lets a compensation block a late debit.
+//
+// Table phase_status {
+//   transaction_id      uuid        [pk]
+//   content             jsonb       [not null, note: 'from, to, amount, currency']
+//   debit_status        varchar     [not null, default: 'not_sent', note: 'not_sent | succeeded | failed']
+//   credit_status       varchar     [not null, default: 'not_sent', note: 'not_sent | succeeded | failed']
+//   second_phase        varchar     [null, note: 'cancel (compensation) | confirm (TC/C only)']
+//   second_phase_status varchar     [null, note: 'succeeded | failed']
+//   out_of_order        boolean     [not null, default: false, note: 'cancel seen before debit']
+//   updated_at          timestamptz [not null, default: `now()`]
+// }
+
+// ----------------------------------------------------------------------------
+// Relationships
+// ----------------------------------------------------------------------------
+
+Ref: sessions.username > users.username
+Ref: wallets.owner > users.username
+Ref: events.transaction_id > commands.transaction_id
+Ref: events.wallet_id > wallets.id
+
+// ----------------------------------------------------------------------------
+// Groups (for the generated diagram)
+// ----------------------------------------------------------------------------
+
+TableGroup identity {
+  users
+  sessions
+}
+
+TableGroup ledger {
+  wallets
+  commands
+  events
+}
+
+TableGroup audit {
+  snapshots
+}

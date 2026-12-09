@@ -1,0 +1,26 @@
+# Go
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+vendor/
+
+# Generated code and API assets
+/pb/
+/db/sqlc/
+/db/mock/store.go
+/doc/schema.sql
+/gateway/swagger/
+
+# Local configuration and secrets
+app.env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
