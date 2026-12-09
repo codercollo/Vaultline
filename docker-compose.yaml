@@ -1,33 +1,67 @@
 services:
   postgres:
     image: postgres:16-alpine
+    container_name: vaultline-postgres
     environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: secret
-      POSTGRES_DB: vaultline
+      POSTGRES_USER: ${DB_USER:-vaultline}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+      POSTGRES_DB: ${DB_NAME:-vaultline}
     ports:
       - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U root -d vaultline"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-vaultline} -d ${DB_NAME:-vaultline}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 5s
+
   redis:
     image: redis:7-alpine
+    container_name: vaultline-redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 5
+      retries: 10
+
   api:
-    build: .
-    ports:
-      - "8080:8080"
-      - "9090:9090"
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vaultline-api
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    environment:
+      DB_SOURCE: postgresql://${DB_USER:-vaultline}:${DB_PASSWORD:-secret}@postgres:5432/${DB_NAME:-vaultline}?sslmode=disable
+      MIGRATION_URL: file:///app/db/migration
+      REDIS_ADDRESS: redis:6379
+      HTTP_SERVER_ADDRESS: 0.0.0.0:8080
+      GRPC_SERVER_ADDRESS: 0.0.0.0:9090
+      SNAPSHOT_DIR: /app/snapshots
+      TOKEN_SYMMETRIC_KEY: ${TOKEN_SYMMETRIC_KEY:-0123456789abcdef0123456789abcdef}
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+    volumes:
+      - snapshotsdata:/app/snapshots
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+  redisdata:
+  snapshotsdata:

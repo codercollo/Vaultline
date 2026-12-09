@@ -1,1 +1,20 @@
-# TODO: cert-manager ClusterIssuer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vaultline
+  namespace: vaultline
+  labels:
+    app: vaultline
+spec:
+  type: ClusterIP
+  selector:
+    app: vaultline
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+      protocol: TCP
