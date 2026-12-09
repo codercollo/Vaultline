@@ -1,24 +1,33 @@
-version: "2"
 run:
-  timeout: 5m
+  timeout: 3m
+
 linters:
   enable:
     - depguard
     - errcheck
+    - gosimple
     - govet
     - ineffassign
     - staticcheck
     - unused
-  settings:
-    depguard:
-      rules:
-        core-no-io:
-          files:
-            - "**/core/**/*.go"
-          deny:
-            - pkg: "database/sql"
-              desc: "core must remain a pure state machine"
-            - pkg: "time"
-              desc: "core must remain deterministic"
-            - pkg: "math/rand"
-              desc: "core must not use randomness"
+
+linters-settings:
+  depguard:
+    rules:
+      core-purity:
+        files:
+          - "core/**/*.go"
+          - "!core/**/*_test.go"
+        deny:
+          - pkg: "time"
+            desc: "core state machine must be deterministic and never read wall clock"
+          - pkg: "math/rand"
+            desc: "core state machine must be deterministic and never use randomness"
+          - pkg: "math/rand/v2"
+            desc: "core state machine must be deterministic and never use randomness"
+          - pkg: "github.com/codercollo/vaultline/db"
+            desc: "core must not depend on database layer"
+          - pkg: "github.com/jackc/pgx/v5"
+            desc: "core must not perform database I/O"
+          - pkg: "net/http"
+            desc: "core must not perform network I/O"

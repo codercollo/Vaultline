@@ -1,8 +1,109 @@
 syntax = "proto3";
 
-package vaultline;
-option go_package = "vaultline/pb";
+package pb;
 
-service WalletService {
-  // Define wallet and transfer RPCs here.
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/codercollo/vaultline/pb";
+
+message Wallet {
+  int64 id = 1;
+  string owner = 2;
+  string currency = 3;
+  int64 balance_minor = 4;
+  string balance_decimal = 5;
+  int64 version = 6;
+  string status = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message CreateWalletRequest {
+  string owner = 1;
+  string currency = 2;
+}
+
+message CreateWalletResponse {
+  Wallet wallet = 1;
+}
+
+message GetWalletRequest {
+  int64 id = 1;
+}
+
+message GetWalletResponse {
+  Wallet wallet = 1;
+}
+
+message BalanceTransferRequest {
+  string from_account = 1;
+  string to_account = 2;
+  string amount = 3;
+  string currency = 4;
+  string transaction_id = 5;
+}
+
+message BalanceTransferResponse {
+  string status = 1;
+  string transaction_id = 2;
+}
+
+message GetTransferRequest {
+  string transaction_id = 1;
+}
+
+message GetTransferResponse {
+  string transaction_id = 1;
+  string type = 2;
+  string status = 3;
+  string reject_reason = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message CreditRequest {
+  int64 wallet_id = 1;
+  string amount = 2;
+  string currency = 3;
+  string transaction_id = 4;
+}
+
+message CreditResponse {
+  string status = 1;
+  string transaction_id = 2;
+  Wallet wallet = 3;
+}
+
+service VaultlineWalletService {
+  rpc CreateWallet (CreateWalletRequest) returns (CreateWalletResponse) {
+    option (google.api.http) = {
+      post: "/v1/wallets"
+      body: "*"
+    };
+  }
+
+  rpc GetWallet (GetWalletRequest) returns (GetWalletResponse) {
+    option (google.api.http) = {
+      get: "/v1/wallets/{id}"
+    };
+  }
+
+  rpc BalanceTransfer (BalanceTransferRequest) returns (BalanceTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/wallet/balance_transfer"
+      body: "*"
+    };
+  }
+
+  rpc GetTransfer (GetTransferRequest) returns (GetTransferResponse) {
+    option (google.api.http) = {
+      get: "/v1/transfers/{transaction_id}"
+    };
+  }
+
+  rpc Credit (CreditRequest) returns (CreditResponse) {
+    option (google.api.http) = {
+      post: "/v1/admin/credit"
+      body: "*"
+    };
+  }
 }

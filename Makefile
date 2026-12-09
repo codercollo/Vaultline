@@ -21,10 +21,18 @@ sqlc:
 	sqlc generate
 
 proto:
-	@echo "proto target active in M2"
+	rm -rf pb/* gateway/swagger/*
+	mkdir -p pb gateway/swagger
+	protoc --proto_path=proto \
+		--go_out=pb --go_opt=paths=source_relative \
+		--go-grpc_out=pb --go-grpc_opt=paths=source_relative \
+		--grpc-gateway_out=pb --grpc-gateway_opt=paths=source_relative \
+		--openapiv2_out=gateway/swagger --openapiv2_opt=allow_merge=true,merge_file_name=vaultline \
+		proto/*.proto
 
 mock:
-	@echo "mock target active in M2"
+	mkdir -p db/mock
+	mockgen -package=mockdb -destination=db/mock/store.go github.com/codercollo/vaultline/db Store
 
 db_schema:
 	dbml2sql --postgres -o doc/schema.sql doc/db.dbml

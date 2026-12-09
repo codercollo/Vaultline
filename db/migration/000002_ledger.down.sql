@@ -1,1 +1,5 @@
--- TODO: drop ledger tables and trigger.
+DROP TRIGGER IF EXISTS events_immutable ON events;
+DROP FUNCTION IF EXISTS forbid_mutation();
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS commands;
+DROP TABLE IF EXISTS wallets;

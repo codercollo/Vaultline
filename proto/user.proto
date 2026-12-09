@@ -1,8 +1,75 @@
 syntax = "proto3";
 
-package vaultline;
-option go_package = "vaultline/pb";
+package pb;
 
-service UserService {
-  // Define user and session RPCs here.
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/codercollo/vaultline/pb";
+
+message User {
+  string username = 1;
+  string full_name = 2;
+  string email = 3;
+  string role = 4;
+  google.protobuf.Timestamp password_changed_at = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message CreateUserRequest {
+  string username = 1;
+  string password = 2;
+  string full_name = 3;
+  string email = 4;
+  string role = 5;
+}
+
+message CreateUserResponse {
+  User user = 1;
+}
+
+message LoginUserRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginUserResponse {
+  User user = 1;
+  string session_id = 2;
+  string access_token = 3;
+  google.protobuf.Timestamp access_token_expires_at = 4;
+  string refresh_token = 5;
+  google.protobuf.Timestamp refresh_token_expires_at = 6;
+}
+
+message RenewAccessRequest {
+  string refresh_token = 1;
+}
+
+message RenewAccessResponse {
+  string access_token = 1;
+  google.protobuf.Timestamp access_token_expires_at = 2;
+}
+
+service VaultlineUserService {
+  rpc CreateUser (CreateUserRequest) returns (CreateUserResponse) {
+    option (google.api.http) = {
+      post: "/v1/users"
+      body: "*"
+    };
+  }
+
+  rpc LoginUser (LoginUserRequest) returns (LoginUserResponse) {
+    option (google.api.http) = {
+      post: "/v1/users/login"
+      body: "*"
+    };
+  }
+
+  rpc RenewAccess (RenewAccessRequest) returns (RenewAccessResponse) {
+    option (google.api.http) = {
+      post: "/v1/tokens/renew_access"
+      body: "*"
+    };
+  }
 }

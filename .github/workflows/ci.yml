@@ -1,26 +1,58 @@
-name: ci
+name: CI
+
 on:
   push:
-    branches: [main]
+    branches: [main, development]
   pull_request:
+    branches: [main, development]
+
+env:
+  DB_SOURCE: postgresql://vaultline:secret@localhost:5432/vaultline?sslmode=disable
+
 jobs:
-  test:
+  test-and-lint:
     runs-on: ubuntu-latest
+
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16-alpine
         env:
-          POSTGRES_USER: root
+          POSTGRES_USER: vaultline
           POSTGRES_PASSWORD: secret
           POSTGRES_DB: vaultline
-        ports: [5432:5432]
+        ports:
+          - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U root -d vaultline"
-          --health-interval 5s --health-timeout 5s --health-retries 5
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go test -race ./...
-      - uses: golangci/golangci-lint-action@v6
+          go-version: "1.22"
+          cache-dependency-path: go.mod
+
+      - name: Install golang-migrate and sqlc
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.1
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.27.0
+
+      - name: Generate sqlc code
+        run: sqlc generate
+
+      - name: Run database migrations up
+        run: migrate -path db/migration -database "$DB_SOURCE" -verbose up
+
+      - name: Run tests with race detector
+        run: go test -v -race -cover ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.61.0
